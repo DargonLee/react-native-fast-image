@@ -20,7 +20,8 @@
 @property (nonatomic, copy) RCTDirectEventBlock onFastImageLoadEnd;
 @property (nonatomic, assign) RCTResizeMode resizeMode;
 @property (nonatomic, strong) FFFastImageSource *source;
-@property (nonatomic, strong) UIImage *defaultSource;
+@property (nonatomic, strong) UIImage *placeholderImage;
+@property (nonatomic, strong) NSString *defaultSource;
 @property (nonatomic, strong) UIColor *imageColor;
 #ifdef RCT_NEW_ARCH_ENABLED
 @property(nonatomic) facebook::react::SharedViewEventEmitter eventEmitter;
@@ -29,4 +30,3 @@
 - (void)didSetProps:(NSArray<NSString*>*)changedProps;
 
 @end
-

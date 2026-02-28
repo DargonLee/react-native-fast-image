@@ -16,7 +16,7 @@ import {
     ColorValue,
     ImageResolvedAssetSource,
 } from 'react-native'
-import FastImageView from './FastImageViewNativeComponent';
+import FastImageView from './FastImageViewNativeComponent'
 
 export type ResizeMode = 'contain' | 'cover' | 'stretch' | 'center'
 
@@ -137,21 +137,11 @@ const resolveDefaultSource = (
     if (!defaultSource) {
         return null
     }
-    if (Platform.OS === 'android') {
-        // Android receives a URI string, and resolves into a Drawable using RN's methods.
-        const resolved = Image.resolveAssetSource(
-            defaultSource as ImageRequireSource,
-        )
 
-        if (resolved) {
-            return resolved.uri
-        }
-
-        return null
-    }
-    // iOS or other number mapped assets
-    // In iOS the number is passed, and bridged automatically into a UIImage
-    return defaultSource
+    const resolved = Image.resolveAssetSource(
+        defaultSource as ImageRequireSource,
+    )
+    return resolved?.uri ?? null
 }
 
 function FastImageBase({
@@ -171,24 +161,48 @@ function FastImageBase({
     forwardedRef,
     ...props
 }: FastImageProps & { forwardedRef: React.Ref<any> }) {
+    // 参数保护
+    let safeSource = source
+    if (
+        !source ||
+        (typeof source === 'object' &&
+            !source.uri &&
+            typeof source !== 'number')
+    ) {
+        safeSource = { uri: '' }
+    }
+    const validResizeModes = ['contain', 'cover', 'stretch', 'center']
+    let safeResizeMode = resizeMode
+    if (!validResizeModes.includes(resizeMode)) {
+        safeResizeMode = 'cover'
+    }
+    let safeTintColor = tintColor
+    if (
+        tintColor !== undefined &&
+        typeof tintColor !== 'string' &&
+        typeof tintColor !== 'number'
+    ) {
+        safeTintColor = undefined
+    }
     if (fallback) {
-        const cleanedSource = { ...(source as any) }
+        const cleanedSource = { ...(safeSource as any) }
         delete cleanedSource.cache
         const resolvedSource = Image.resolveAssetSource(cleanedSource)
-
         return (
             <View style={[styles.imageContainer, style]} ref={forwardedRef}>
                 <Image
                     {...props}
-                    style={[StyleSheet.absoluteFill, { tintColor }]}
+                    style={[
+                        StyleSheet.absoluteFill,
+                        { tintColor: safeTintColor },
+                    ]}
                     source={resolvedSource}
-                    defaultSource={defaultSource}
                     onLoadStart={onLoadStart}
                     onProgress={onProgress}
                     onLoad={onLoad as any}
                     onError={onError}
                     onLoadEnd={onLoadEnd}
-                    resizeMode={resizeMode}
+                    resizeMode={safeResizeMode}
                 />
                 {children}
             </View>
@@ -196,35 +210,45 @@ function FastImageBase({
     }
 
     // @ts-ignore non-typed property
-    const FABRIC_ENABLED = !!global?.nativeFabricUIManager;
-
-    // this type differs based on the `source` prop passed
-    const resolvedSource = Image.resolveAssetSource(source as any) as ImageResolvedAssetSource & {headers: any}
-    if (resolvedSource?.headers && (FABRIC_ENABLED || Platform.OS === 'android')) {
-        // we do it like that to trick codegen
-        const headersArray: {name: string, value: string}[] = [];
-        Object.keys(resolvedSource.headers).forEach(key => {
-            headersArray.push({name: key, value: resolvedSource.headers[key]});
+    const FABRIC_ENABLED = !!global?.nativeFabricUIManager
+    const resolvedSource = Image.resolveAssetSource(
+        safeSource as any,
+    ) as ImageResolvedAssetSource & { headers: any }
+    if (
+        resolvedSource?.headers &&
+        (FABRIC_ENABLED || Platform.OS === 'android')
+    ) {
+        const headersArray: { name: string; value: string }[] = []
+        Object.keys(resolvedSource.headers).forEach((key) => {
+            headersArray.push({ name: key, value: resolvedSource.headers[key] })
         })
-        resolvedSource.headers = headersArray;
+        resolvedSource.headers = headersArray
     }
     const resolvedDefaultSource = resolveDefaultSource(defaultSource)
-    const resolvedDefaultSourceAsString = resolvedDefaultSource !== null ? String(resolvedDefaultSource) : null;
+    const resolvedDefaultSourceAsString =
+        resolvedDefaultSource !== null ? String(resolvedDefaultSource) : null
+    const isUriInvalid = resolvedSource?.uri == null
+    const safeResolvedSource = {
+        ...resolvedSource,
+        uri: isUriInvalid ? '' : resolvedSource.uri,
+    }
 
     return (
         <View style={[styles.imageContainer, style]} ref={forwardedRef}>
             <FastImageView
                 {...props}
-                tintColor={tintColor}
+                {...(safeTintColor != undefined
+                    ? { tintColor: safeTintColor }
+                    : {})}
                 style={StyleSheet.absoluteFill}
-                source={resolvedSource}
+                source={safeResolvedSource}
                 defaultSource={resolvedDefaultSourceAsString}
                 onFastImageLoadStart={onLoadStart}
                 onFastImageProgress={onProgress}
                 onFastImageLoad={onLoad}
                 onFastImageError={onError}
                 onFastImageLoadEnd={onLoadEnd}
-                resizeMode={resizeMode}
+                resizeMode={safeResizeMode}
             />
             {children}
         </View>

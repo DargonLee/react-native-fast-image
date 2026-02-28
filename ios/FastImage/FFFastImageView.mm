@@ -71,14 +71,48 @@
     }
 }
 
-- (UIImage*) makeImage: (UIImage*)image withTint: (UIColor*)color {
-    UIImage* newImage = [image imageWithRenderingMode: UIImageRenderingModeAlwaysTemplate];
-    UIGraphicsBeginImageContextWithOptions(image.size, NO, newImage.scale);
-    [color set];
-    [newImage drawInRect: CGRectMake(0, 0, image.size.width, newImage.size.height)];
-    newImage = UIGraphicsGetImageFromCurrentImageContext();
+- (UIImage *) makeImage:(UIImage *)image withTint:(UIColor *)color {
+  if (!image || !color || image.size.width <= 0 || image.size.height <= 0) {
+    return image;
+  }
+
+  // 使用 UIGraphicsImageRenderer (iOS 10+)
+  if (@available(iOS 10.0, *)) {
+    UIGraphicsImageRendererFormat *format =
+        [UIGraphicsImageRendererFormat defaultFormat];
+    format.scale = image.scale;
+    format.opaque = NO;
+
+    UIGraphicsImageRenderer *renderer =
+        [[UIGraphicsImageRenderer alloc] initWithSize:image.size format:format];
+    return [renderer imageWithActions:^(
+                         UIGraphicsImageRendererContext *rendererContext) {
+      [image drawInRect:CGRectMake(0, 0, image.size.width, image.size.height)];
+      [color setFill];
+      UIRectFillUsingBlendMode(
+          CGRectMake(0, 0, image.size.width, image.size.height),
+          kCGBlendModeSourceAtop);
+    }];
+  }
+
+  UIGraphicsBeginImageContextWithOptions(image.size, NO, image.scale);
+  CGContextRef context = UIGraphicsGetCurrentContext();
+  if (!context) {
     UIGraphicsEndImageContext();
-    return newImage;
+    return image;
+  }
+
+  [image drawInRect:CGRectMake(0, 0, image.size.width, image.size.height)];
+
+  CGContextSetBlendMode(context, kCGBlendModeSourceAtop);
+  [color setFill];
+  CGContextFillRect(context,
+                    CGRectMake(0, 0, image.size.width, image.size.height));
+
+  UIImage *tintedImage = UIGraphicsGetImageFromCurrentImageContext();
+  UIGraphicsEndImageContext();
+
+  return tintedImage ?: image;
 }
 
 - (void) setImage: (UIImage*)image {
@@ -115,11 +149,66 @@
     }
 }
 
-- (void) setDefaultSource: (UIImage*)defaultSource {
-    if (_defaultSource != defaultSource) {
-        _defaultSource = defaultSource;
+- (void) setPlaceholderImage:(UIImage *)placeholderImage {
+    if (_placeholderImage != placeholderImage) {
+        _placeholderImage = placeholderImage;
         _needsReload = YES;
     }
+}
+
+- (void) setDefaultSource:(NSString *)defaultSource {
+    if (defaultSource.length == 0) {
+        return;
+    }
+
+    _defaultSource = [defaultSource copy];
+
+    UIImage *placeholder = nil;
+
+    NSURL *url = [NSURL URLWithString:defaultSource];
+    NSString *scheme = url.scheme.lowercaseString;
+
+    BOOL isHTTP = (scheme.length > 0 &&
+                  ([scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"]));
+
+    if (!isHTTP) {
+        NSURL *fileURL = nil;
+
+        if (url.isFileURL) {
+            fileURL = url;
+        } else {
+            fileURL = [NSURL fileURLWithPath:defaultSource];
+        }
+
+        placeholder = [UIImage imageWithContentsOfFile:fileURL.path];
+        self.placeholderImage = placeholder;
+        return;
+    }
+
+#if DEBUG
+    __weak FFFastImageView *weakSelf = self;
+    NSURL *requestURL = url;
+
+    [[SDWebImageManager sharedManager] loadImageWithURL:requestURL
+                                               options:0
+                                              progress:nil
+                                             completed:^(UIImage * _Nullable image,
+                                                         NSData * _Nullable data,
+                                                         NSError * _Nullable error,
+                                                         SDImageCacheType cacheType,
+                                                         BOOL finished,
+                                                         NSURL * _Nullable imageURL) {
+        __strong FFFastImageView *strongSelf = weakSelf;
+        if (!self) return;
+        if (!finished || error || !image) return;
+
+        if (![strongSelf.defaultSource isEqualToString:defaultSource]) return;
+
+        strongSelf.placeholderImage = image;
+    }];
+#else
+    self.placeholderImage = nil;
+#endif
 }
 
 - (void) didSetProps: (NSArray<NSString*>*)changedProps {
@@ -235,14 +324,14 @@
 
         [self downloadImage: _source options: options context: context];
     } else if (_defaultSource) {
-        [self setImage: _defaultSource];
+        [self setImage: _placeholderImage];
     }
 }
 
 - (void) downloadImage: (FFFastImageSource*)source options: (SDWebImageOptions)options context: (SDWebImageContext*)context {
     __weak FFFastImageView *weakSelf = self; // Always use a weak reference to self in blocks
     [self sd_setImageWithURL: _source.url
-            placeholderImage: _defaultSource
+            placeholderImage: _placeholderImage
                      options: options
                      context: context
                     progress: ^(NSInteger receivedSize, NSInteger expectedSize, NSURL* _Nullable targetURL) {

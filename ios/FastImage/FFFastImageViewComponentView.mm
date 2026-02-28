@@ -81,6 +81,9 @@ using namespace facebook::react;
 
     [fastImageView setSource: imageSource];
 
+    NSString *defaultSource = RCTNSStringFromStringNilIfEmpty(newViewProps.defaultSource);
+    [fastImageView setDefaultSource:defaultSource];
+
 
     RCTResizeMode resizeMode;
     switch (newViewProps.resizeMode) {
@@ -99,7 +102,7 @@ using namespace facebook::react;
             break;
     }
     [fastImageView setResizeMode:resizeMode];
-    
+
     fastImageView.imageColor = RCTUIColorFromSharedColor(newViewProps.tintColor);
 
     [super updateProps:props oldProps:oldProps];
